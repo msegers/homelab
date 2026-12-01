@@ -40,11 +40,12 @@
         <div id="disks" class="disk-list"></div>
       </section>
       <section aria-labelledby="services-heading">
-        <h2 id="services-heading">Docker Compose services</h2>
+        <h2 id="services-heading">Services</h2>
         <p id="service-summary">Waiting for snapshot…</p>
+        <p class="service-help">Expand a service for containers, resource usage and update-check details. OK means running, with health checks passing where available. Updates are checked after setup and nightly; N/A means no automatic version check is available.</p>
         <div class="table-scroll" tabindex="0" role="region" aria-label="Container statistics">
           <table>
-            <thead><tr><th scope="col">Container</th><th scope="col">Status</th><th scope="col" title="100% means one logical core fully used; containers can exceed 100%">CPU</th><th scope="col">Memory / limit</th><th scope="col">Network RX / TX</th><th scope="col">Disk read / write</th><th scope="col">PIDs</th></tr></thead>
+            <thead><tr><th scope="col">Service</th><th scope="col">Containers</th><th scope="col">Status</th><th scope="col">Updates</th></tr></thead>
             <tbody id="services"></tbody>
           </table>
         </div>

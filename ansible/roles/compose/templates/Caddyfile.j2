@@ -53,3 +53,44 @@
 	respond "LAN access only" 403
 }
 {% endif %}
+{% if compose_local_ai_enabled | bool %}
+
+https://ai.mathijs.se {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	@lan remote_ip {{ compose_home_tools_allowed_networks | join(' ') }}
+	handle @lan {
+		reverse_proxy assistant:8080
+	}
+	respond "LAN access only" 403
+}
+{% endif %}
+{% if compose_not_found_domain | length > 0 %}
+
+# Exact hostname routes retain their own access restrictions.
+https://*.{{ compose_not_found_domain }} {
+	tls {
+		dns cloudflare {env.CF_API_TOKEN}
+		resolvers 1.1.1.1 1.0.0.1
+	}
+	root * /srv/homelab-errors
+	header {
+		Content-Security-Policy "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		Cache-Control no-store
+	}
+	@stylesheet path /404.css
+	handle @stylesheet {
+		file_server
+	}
+	handle {
+		rewrite * /404.html
+		file_server {
+			status 404
+		}
+	}
+}
+{% endif %}

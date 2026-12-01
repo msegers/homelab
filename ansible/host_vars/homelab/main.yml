@@ -6,13 +6,18 @@ compose_bind_ip: 192.168.68.111
 compose_caddy_static_ip_enabled: true
 compose_caddy_network_prefix: 172.30.255
 compose_pihole_password: "{{ vault_compose_pihole_password }}"
+# Reviewed 2026-11-29: Docker 2026.11.0 (FTL 6.9 / Core 6.6 security fixes).
+compose_pihole_image: pihole/pihole:2026.11.0@sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778
 compose_pihole_domain: pihole.mathijs.se
 compose_pihole_allowed_networks: [192.168.68.0/24]
 compose_private_tls_enabled: true
+compose_not_found_domain: mathijs.se
 compose_cloudflare_api_token: "{{ vault_cloudflare_api_token }}"
 compose_home_tools_enabled: true
 compose_home_tools_domain: lab.mathijs.se
 compose_home_tools_allowed_networks: [192.168.68.0/24]
+compose_local_ai_enabled: true
+local_ai_model: qwen3-1.7b
 # Inventory owns the full local-hosts list. Import any manual Pi-hole records
 # before deploying; LAN clients must use Pi-hole to resolve these names.
 compose_pihole_local_hosts:
@@ -20,6 +25,7 @@ compose_pihole_local_hosts:
   - "{{ compose_bind_ip }} pihole.mathijs.se"
   - "{{ compose_bind_ip }} photos.mathijs.se"
   - "{{ compose_bind_ip }} shared.mathijs.se"
+  - "{{ compose_bind_ip }} ai.mathijs.se"
 # Do not forward HTTPS/ECH (or other missing record types) for private names.
 # Keep the public mathijs.se zone and its website using normal upstream DNS.
 compose_pihole_dnsmasq_lines:
@@ -27,6 +33,7 @@ compose_pihole_dnsmasq_lines:
   - local=/pihole.mathijs.se/
   - local=/photos.mathijs.se/
   - local=/shared.mathijs.se/
+  - local=/ai.mathijs.se/
 compose_immich_enabled: true
 compose_immich_domain: photos.mathijs.se
 compose_immich_allowed_networks: [192.168.68.0/24]

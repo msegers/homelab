@@ -82,8 +82,12 @@ class HomeToolsDnsTests(unittest.TestCase):
         host = yaml.safe_load((ROOT / "ansible/host_vars/homelab/main.yml").read_text())
         self.assertTrue(host["compose_private_tls_enabled"])
         self.assertEqual(host["compose_cloudflare_api_token"], "{{ vault_cloudflare_api_token }}")
-        self.assertEqual(host["compose_pihole_local_hosts"], ["{{ compose_bind_ip }} lab.mathijs.se", "{{ compose_bind_ip }} pihole.mathijs.se", "{{ compose_bind_ip }} photos.mathijs.se", "{{ compose_bind_ip }} shared.mathijs.se"])
+        self.assertEqual(host["compose_pihole_local_hosts"], ["{{ compose_bind_ip }} lab.mathijs.se", "{{ compose_bind_ip }} pihole.mathijs.se", "{{ compose_bind_ip }} photos.mathijs.se", "{{ compose_bind_ip }} shared.mathijs.se", "{{ compose_bind_ip }} ai.mathijs.se"])
+        self.assertTrue(host["compose_local_ai_enabled"])
+        self.assertIn("local=/ai.mathijs.se/", host["compose_pihole_dnsmasq_lines"])
         self.assertEqual(host["compose_pihole_domain"], "pihole.mathijs.se")
+        self.assertEqual(host["compose_pihole_image"],
+                         "pihole/pihole:2026.11.0@sha256:66c798d79a95c2691f280329c3611dba1746117c61c9f331907ca35a06a52778")
         self.assertEqual(host["compose_pihole_allowed_networks"], ["192.168.68.0/24"])
         self.assertEqual(host["valheim_dashboard_allowed_hosts"], ["lab.mathijs.se"])
         self.assertEqual(host["valheim_dashboard_proxy_container"], "homelab-proxy-1")
@@ -133,6 +137,35 @@ class HomeToolsDnsTests(unittest.TestCase):
 
     def test_caddy_private_routes_check_real_peer_and_preserve_portless_origin(self):
         self.check_private_routes(tls=False)
+
+    def test_pihole_update_pulls_only_the_configured_image_and_preserves_dns_only_behavior(self):
+        tasks = yaml.safe_load((ROLE / "tasks/main.yml").read_text())
+        selected = [task for task in tasks if "pihole-update" in task.get("tags", [])]
+        apply = [task for task in selected if "community.docker.docker_compose_v2" in task]
+        self.assertEqual(len(apply), 1)
+        task = apply[0]
+        module = task["community.docker.docker_compose_v2"]
+        self.assertEqual(module["services"], ["pihole"])
+        self.assertFalse(module["dependencies"])
+        self.assertEqual(module["pull"], "always")
+        self.assertEqual(module["build"], "never")
+        self.assertTrue(module["wait"])
+        self.assertTrue(task["no_log"])
+        self.assertIn("never", task["tags"])
+        self.assertEqual(task["when"], "not ansible_check_mode")
+        self.assertFalse(any("notify" in task for task in selected))
+        self.assertEqual([task["ansible.builtin.template"]["src"] for task in selected
+                          if "ansible.builtin.template" in task], ["compose.yaml.j2"])
+        result = subprocess.run([
+            "ansible-playbook", "site.yml", "--list-tasks", "--tags", "pihole-update",
+            "-i", "localhost,",
+        ], cwd=ROOT / "ansible", capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("Update only Pi-hole when explicitly requested", result.stdout)
+        for forbidden in ["Start homelab stack", "Apply only Pi-hole DNS changes",
+                          "Apply only the proxy configuration", "Apply only the Caddy network change",
+                          "Render proxy configuration", "valheim :", "immich :", "samba :"]:
+            self.assertNotIn(forbidden, result.stdout)
 
     def test_cloudflare_tls_covers_public_and_private_hosts_without_changing_routes(self):
         rendered, source = self.render(None, with_caddy=True, compose_home_tools_enabled=True,

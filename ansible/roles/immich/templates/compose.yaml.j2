@@ -1,4 +1,4 @@
-# Managed by Ansible. Based on the official v3.3.6 release Compose, retrieved 2026-11-07.
+# Managed by Ansible. Based on the official v3.4.2 release Compose, reviewed 2026-11-29.
 # Local changes: mount safety, private proxy network, SSD caches, resource/log limits,
 # and restart ownership delegated to the mount-dependent systemd unit.
 name: homelab-immich
@@ -46,6 +46,8 @@ services:
         bind:
           create_host_path: false
     env_file: [.env]
+    environment:
+      MACHINE_LEARNING_MODEL_REVISION: v2
     restart: 'no'
     healthcheck:
       disable: false

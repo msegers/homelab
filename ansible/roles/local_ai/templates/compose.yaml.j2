@@ -1,0 +1,47 @@
+name: homelab-local-ai
+services:
+  assistant:
+    image: "{{ local_ai_image }}"
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: "{{ local_ai_memory_limit }}"
+    memswap_limit: "{{ local_ai_memory_limit }}"
+    cpu_shares: 256
+{% if compose_local_ai_enabled | default(false) | bool %}
+    networks: [ai]
+{% else %}
+    ports:
+      - "127.0.0.1:{{ local_ai_port }}:8080"
+{% endif %}
+    volumes:
+      - "{{ local_ai_project_dir }}/models:/models:ro"
+    command:
+      - --model
+      - "/models/{{ local_ai_model_filename }}"
+      - --alias
+      - assistant
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8080"
+      - --threads
+      - "{{ local_ai_threads }}"
+      - --threads-batch
+      - "{{ local_ai_threads }}"
+      - --ctx-size
+      - "{{ local_ai_context }}"
+      - --parallel
+      - "1"
+      - --sleep-idle-seconds
+      - "{{ local_ai_idle_seconds }}"
+      - --jinja
+      - --chat-template-kwargs
+      - '{"enable_thinking":false}'
+{% if compose_local_ai_enabled | default(false) | bool %}
+
+networks:
+  ai:
+    external: true
+    name: homelab_ai
+{% endif %}

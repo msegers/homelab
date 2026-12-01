@@ -1,0 +1,6 @@
+---
+- name: Restart local AI
+  ansible.builtin.systemd_service:
+    name: homelab-local-ai.service
+    daemon_reload: true
+    state: restarted

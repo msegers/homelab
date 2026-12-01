@@ -1,0 +1,53 @@
+---
+- name: Check for an installed assistant unit
+  ansible.builtin.stat:
+    path: /etc/systemd/system/homelab-local-ai.service
+  register: local_ai_unit
+
+- name: Disable the assistant and preserve the downloaded weights
+  ansible.builtin.systemd_service:
+    name: homelab-local-ai.service
+    state: stopped
+    enabled: false
+  when: not local_ai_enabled | bool and local_ai_unit.stat.exists
+
+- name: Configure the assistant
+  when: local_ai_enabled | bool
+  block:
+    - name: Create the model directory
+      ansible.builtin.file:
+        path: "{{ local_ai_project_dir }}/models"
+        state: directory
+        mode: "0755"
+
+    - name: Download and verify the model
+      ansible.builtin.get_url:
+        url: "{{ local_ai_model_url }}"
+        checksum: "sha256:{{ local_ai_model_sha256 }}"
+        dest: "{{ local_ai_project_dir }}/models/{{ local_ai_model_filename }}"
+        mode: "0644"
+      notify: Restart local AI
+
+    - name: Install assistant Compose configuration
+      ansible.builtin.template:
+        src: compose.yaml.j2
+        dest: "{{ local_ai_project_dir }}/compose.yaml"
+        mode: "0644"
+        validate: /usr/bin/docker compose -f %s config --quiet
+      notify: Restart local AI
+
+    - name: Install assistant service
+      ansible.builtin.template:
+        src: local-ai.service.j2
+        dest: /etc/systemd/system/homelab-local-ai.service
+        mode: "0644"
+      notify: Restart local AI
+
+    - name: Apply pending configuration before checking startup
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enable the assistant on boot
+      ansible.builtin.systemd_service:
+        name: homelab-local-ai.service
+        enabled: true
+        state: started

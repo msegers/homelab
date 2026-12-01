@@ -17,9 +17,15 @@ Specifications are the DMI product name, CPU model, visible physical-core/logica
 thread counts, and OS-usable RAM (not an inventory of installed DIMMs). These use
 small `/proc/cpuinfo` and `/sys/class/dmi/id/product_name` reads, with missing facts
 shown as unknown. Serial numbers and UUIDs are never collected.
-All Compose-managed containers, including stopped
-ones, appear with state and Docker health when configured. Running containers
-also show CPU, memory/limit, cumulative network and block I/O, and PID counts.
+All Docker containers, including stopped and non-Compose containers, appear in
+expandable service groups: **Immich, Network (Caddy), Pi-hole, mathijs.se,
+Valheim Dedicated Server, Local AI, Other**. The host-managed portal is not a container.
+Group rows show container count, concise status (`OK`, `1/4 unhealthy`, etc.), and
+updates. Expanded rows show friendly component names, technical image/container
+references, Docker health, CPU, memory/limit, cumulative network/block I/O and PIDs.
+`OK` is not an application probe: containers without health checks are identified
+in the details. Partially missing Immich groups retain all four expected components;
+entirely absent optional groups are omitted.
 Disk space is shown separately for the system/SSD filesystem (`/`) and the
 repository's RAID filesystem (`/srv/storage`): used, available, total and percentage
 used. These are filesystem counters, not a directory scan or physical-device
@@ -47,13 +53,13 @@ snapshots for 10 seconds across clients. Each Docker command has an eight-second
 timeout; collections share the broker's operation gate, so they do not run beside
 Valheim actions. Busy/unavailable refreshes retain the previous snapshot with a
 stale warning. Partial failures show warnings and unknown values, not false zeros.
-At most 64 Compose containers are supported; an oversized list fails explicitly.
+At most 64 containers are supported; an oversized list fails explicitly.
 
 The existing Ansible-owned dashboard binary/service installation deploys these
 embedded assets; no listener, proxy route, Docker socket mount or web permission
 change is needed. It currently remains coupled to the enabled Valheim dashboard.
 The broker issues fixed read-only `docker ps` / `docker stats --no-stream`
-commands, filters to Compose containers, and returns only allowlisted fields,
+commands, identifies groups using Compose project/service labels, and returns only allowlisted fields,
 never environment variables, logs or raw inspection output. Existing LAN peer,
 Host-header and browser security policies protect the new routes too.
 
@@ -68,17 +74,17 @@ long-term monitoring; independent Home Tools installation remains future work.
 
 ### Collection cost
 
-Nothing is collected when the page is closed. One snapshot uses two `/proc/stat`
+Live metrics are not collected when the page is closed. One snapshot uses two `/proc/stat`
 reads separated by a 250 ms sleep, small `/proc` reads for memory/load/uptime, one
 mount-table read, two filesystem capacity queries, and at most two short-lived
-Docker CLI processes (`ps` plus `stats --no-stream` for running Compose containers).
+Docker CLI processes (`ps` plus `stats --no-stream` for discovered running containers).
 The CPU sampling wait does not busy-loop. Disk capacity queries read filesystem
 counters without walking directories or reading file contents; no `du`, SMART
 scan, RAID scrub, exporter, database or persistent history is introduced.
 Docker statistics are the largest part of the work, and can take a few seconds.
 Host sampling, disk capacity reads and Docker collection run concurrently within
 one snapshot, using two short-lived worker threads on a cache miss. Docker `ps`
-still precedes `stats` so only explicitly discovered running Compose containers
+still precedes `stats` so only explicitly discovered running containers
 are sampled. The response waits for all three collectors; latency is roughly the
 slowest collector rather than their sum. Docker's sampling wait therefore remains,
 so this is not an instant-load guarantee. Partial failures still preserve other
@@ -88,6 +94,42 @@ there is no timer-driven polling. Actual CPU/RAM overhead has not been benchmark
 on the homelab. This runs inside the existing dashboard/broker, with no additional
 resident service. Disk metadata queries are intended for the local SSD/ext4 RAID,
 not potentially hanging network filesystems.
+
+### Nightly image checks
+
+An Ansible-managed `homelab-updates.timer` runs 2–3 minutes after activation and
+nightly (03:00 plus up to one minute of jitter), independently of the browser.
+A short-lived Rust checker reads
+local image identity/platform and remote registry manifests, without pulling,
+installing or restarting anything. The broker reads its root-only cache; the web
+process still has no Docker access. Disabling the dashboard disables these checks.
+
+The Updates column shows **✓ Up to date**, **↑ Update available**, or a specific
+unverified state: **Not checked**, **Check failed**, **Stale**, **N/A**, or
+**Partial** (some members verified, others unsupported).
+A checkmark means every member matches its tracked release channel with results no
+older than 36 hours. Any known update takes precedence over unknown members.
+Expanded rows show check times and channels. Registry failures, stale checks,
+replaced containers and unsupported sources never get a checkmark. This checks
+image channels, not CVEs, Debian packages, or Valheim game binaries.
+
+Image comparisons account for Docker's classic and containerd-backed stores:
+manifest/index IDs are not compared directly with config digests. For the latter,
+the running image's immutable repository digest is resolved to its platform config.
+An image-difference alert alone is still not proof that a release is newer.
+
+Prepared versions, backup prerequisites, scoped commands and rollback cautions
+are recorded in the [2026-11-29 update plan](updates-2026-11-29.md).
+
+Pi-hole, Immich server/ML, Valkey, stock Caddy, the Local AI CPU server and the Valheim container have
+explicit tracked channels. The custom Cloudflare Caddy build, website releases and
+Immich's compatibility-pinned database deliberately remain unknown until separate
+version policies are defined; their rows say `N/A` (no automatic version check,
+not a claim that no updates exist). Expanded rows explain
+the reason, and supported check failures are also recorded in the oneshot journal.
+See [implementation and verification details](../tools/homelab/README.md#grouped-service-overview-and-image-updates).
+Real registry access and platform/image comparisons still require host acceptance
+after an explicitly authorized deployment; this change does not perform one.
 
 ## Private hostnames and trusted HTTPS
 

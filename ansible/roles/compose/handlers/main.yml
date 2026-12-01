@@ -6,5 +6,6 @@
     services:
       - proxy
     state: restarted
+    dependencies: false
   when: not ansible_check_mode
   no_log: true

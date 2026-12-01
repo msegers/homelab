@@ -17,6 +17,35 @@ ROLE = ROOT / "ansible/roles/valheim"
 
 
 class ProvisionTests(unittest.TestCase):
+    def test_nightly_image_checks_are_separate_from_web_and_have_no_update_action(self):
+        unit = (ROLE / "templates/homelab-updates.service.j2").read_text()
+        timer = (ROLE / "templates/homelab-updates.timer.j2").read_text()
+        self.assertIn("Type=oneshot", unit)
+        self.assertIn("StateDirectory=homelab-updates", unit)
+        self.assertIn("StateDirectoryMode=0700", unit)
+        self.assertIn("ProtectSystem=strict", unit)
+        self.assertIn("UMask=0077", unit)
+        self.assertIn("ExecStart=/usr/local/libexec/homelab-valheim/homelab-updates", unit)
+        self.assertNotIn("compose", unit)
+        self.assertNotIn("docker.sock", unit)
+        self.assertIn("OnCalendar=*-*-* 03:00:00", timer)
+        self.assertIn("OnActiveSec=2min", timer)
+        self.assertIn("RandomizedDelaySec=1min", timer)
+        self.assertIn("Persistent=true", timer)
+        install = yaml.safe_load((ROLE / "tasks/install_control.yml").read_text())
+        self.assertTrue(any("homelab-updates" in task.get("loop", []) for task in install))
+        dashboard = yaml.safe_load((ROLE / "tasks/dashboard.yml").read_text())
+        block = dashboard[1]["block"]
+        task = next(task for task in block if task["name"] == "Enable nightly read-only image checks")
+        self.assertEqual(task["ansible.builtin.systemd_service"]["name"], "homelab-updates.timer")
+        self.assertEqual(task["when"], "not ansible_check_mode")
+        disable = yaml.safe_load((ROLE / "tasks/dashboard_disable.yml").read_text())
+        self.assertIn("homelab-updates.timer", disable[0]["loop"])
+        self.assertIn("homelab-updates.service", disable[0]["loop"])
+        web_unit = (ROLE / "templates/valheim-dashboard.service.j2").read_text()
+        self.assertIn("User=valheim-dashboard", web_unit)
+        self.assertIn("InaccessiblePaths=-/run/docker.sock -/var/run/docker.sock", web_unit)
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="valheim-ansible-", dir="/tmp/opencode" if Path("/tmp/opencode").is_dir() else None)
         self.addCleanup(self.temp.cleanup)
@@ -233,7 +262,14 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(mounts["/config/worlds_local"], str(self.root / "storage/saves"))
         self.assertEqual(mounts["/config/backups"], str(self.root / "storage/backups"))
         backup_mount = next(v for v in game["volumes"] if v["target"] == "/config/backups")
-        self.assertFalse(backup_mount["bind"]["create_host_path"])
+        # Compose versions may omit false booleans when normalizing JSON.
+        # Require the explicit safety setting in our source as well as no
+        # enabled create_host_path in Compose's normalized representation.
+        source = yaml.safe_load((self.project / "docker-compose.yml").read_text())
+        source_mount = next(v for v in source["services"]["valheim"]["volumes"]
+                            if isinstance(v, dict) and v["target"] == "/config/backups")
+        self.assertIs(source_mount["bind"]["create_host_path"], False)
+        self.assertFalse(backup_mount.get("bind", {}).get("create_host_path", False))
         backup = Path(mounts["/config/backups"])
         self.assertEqual(backup.stat().st_uid, self.variables["valheim_game_account"]["uid"])
         self.assertEqual(backup.stat().st_gid, self.variables["valheim_game_account"]["group"])

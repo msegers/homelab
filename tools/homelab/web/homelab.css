@@ -8,7 +8,12 @@ th, td { text-align: left; padding: 14px 12px; border-bottom: 1px solid #3b4940;
 th { color: #adbbb2; font-weight: 500; white-space: nowrap; }
 td { overflow-wrap: anywhere; min-width: 100px; }
 td:first-child { font-weight: 650; }
-td:nth-child(2) { min-width: 180px; }
+td:nth-child(2) { min-width: 90px; }
+.group-toggle { background: none; border: 0; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+.group-toggle:focus-visible { outline: 2px solid #dfc58b; outline-offset: 6px; }
+.service-details > td { padding: 0 0 20px 20px; background: #141c19; }
+.image-reference { display: block; color: #adbbb2; font-weight: 400; margin-top: 5px; }
+.service-help { color: #adbbb2; font-size: .85rem; }
 meter {
   display: block;
   width: 100%;

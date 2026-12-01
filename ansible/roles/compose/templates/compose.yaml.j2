@@ -11,13 +11,18 @@ services:
     image: {{ compose_caddy_image | to_json | replace('$', '$$') }}
 {% endif %}
     restart: unless-stopped
-{% if compose_caddy_static_ip_enabled | bool %}
+{% if compose_caddy_static_ip_enabled | bool or compose_local_ai_enabled | bool %}
     networks:
       default: {}
+{% if compose_local_ai_enabled | bool %}
+      ai: {}
+{% endif %}
+{% if compose_caddy_static_ip_enabled | bool %}
       caddy_egress:
         ipv4_address: {{ (compose_caddy_network_prefix ~ '.2') | to_json }}
         # Host/LAN/WAN traffic must use the fixed source, not the dynamic app IP.
         gw_priority: 100
+{% endif %}
 {% endif %}
     ports:
       - {{ (compose_bind_ip ~ ':80:80') | to_json | replace('$', '$$') }}
@@ -41,6 +46,9 @@ services:
 {% endif %}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
+{% if compose_not_found_domain | length > 0 %}
+      - ./errors:/srv/homelab-errors:ro
+{% endif %}
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
@@ -71,10 +79,15 @@ services:
     volumes:
       - pihole_data:/etc/pihole
 
-{% if compose_caddy_static_ip_enabled | bool %}
+{% if compose_caddy_static_ip_enabled | bool or compose_local_ai_enabled | bool %}
 networks:
   # Preserve the existing shared network, including Immich's external attachment.
   default: {}
+{% if compose_local_ai_enabled | bool %}
+  ai:
+    internal: true
+{% endif %}
+{% if compose_caddy_static_ip_enabled | bool %}
   caddy_egress:
     driver: bridge
     driver_opts:
@@ -86,6 +99,7 @@ networks:
         - subnet: {{ (compose_caddy_network_prefix ~ '.0/28') | to_json }}
           gateway: {{ (compose_caddy_network_prefix ~ '.1') | to_json }}
           ip_range: {{ (compose_caddy_network_prefix ~ '.8/29') | to_json }}
+{% endif %}
 
 {% endif %}
 volumes:

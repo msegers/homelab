@@ -46,7 +46,7 @@ async function page() {
         sampled_at: '2026-11-07T12:00:00Z',
         host: options.partial ? null : { specs: options.specs, cpu_percent: 25, memory_used_bytes: options.memoryUsed,
           memory_total_bytes: 2 * 1024 ** 3, uptime_seconds: 90000, load_average: [0.1, 0.2, 0.3] },
-        services: [{ name: '<img src=x onerror=alert(1)>', state: options.serviceState, status: options.serviceStatus, cpu: null }],
+        services: options.services ?? [{ name: '<img src=x onerror=alert(1)>', state: options.serviceState, status: options.serviceStatus, cpu: null }],
         disks: [
           { name: 'System / SSD', mount: '/', device: '/dev/sda1', status: options.diskStatus,
             used_bytes: options.diskUsed, available_bytes: options.diskAvailable, total_bytes: options.diskTotal },
@@ -88,8 +88,10 @@ test('one load request, explicit refresh, text-only values and missing metrics',
   assert.equal(ids.get('disks').children[1].children[2].className, 'disk-error');
   assert.equal(ids.get('disks').children[1].children[2].textContent, 'Not mounted — space unavailable.');
   assert.equal(ids.get('disks').children[1].children.length, 3);
-  assert.equal(ids.get('services').children[0].children[0].textContent, '<img src=x onerror=alert(1)>');
-  assert.equal(ids.get('services').children[0].children[2].textContent, '—');
+  ids.get('services').children[0].children[0].children[0].click();
+  const container = ids.get('services').children[1].children[0].children[0].children[1].children[0];
+  assert.equal(container.children[0].children[0].textContent, '<img src=x onerror=alert(1)>');
+  assert.equal(container.children[3].textContent, '—');
   await ids.get('refresh').click();
   assert.equal(requests.length, 2);
 });
@@ -155,16 +157,101 @@ test('overlapping refreshes cannot start duplicate requests', async () => {
 
 test('service status avoids redundant state prefixes with a fallback when status is missing', async () => {
   const { ids, options } = await page();
+  ids.get('services').children[0].children[0].children[0].click();
+  const statusCell = () => ids.get('services').children[1].children[0].children[0].children[1].children[0].children[1];
   for (const [state, status] of [['running', 'Up 3 hours (healthy)'], ['exited', 'Exited (0) 2 hours ago'], ['restarting', 'Restarting (1) 5 seconds ago'], ['paused', 'Up 3 hours (Paused)']]) {
     options.serviceState = state;
     options.serviceStatus = status;
     await ids.get('refresh').click();
-    assert.equal(ids.get('services').children[0].children[1].textContent, status);
+    assert.equal(statusCell().textContent, status);
   }
   options.serviceState = 'created';
   options.serviceStatus = '';
   await ids.get('refresh').click();
-  assert.equal(ids.get('services').children[0].children[1].textContent, 'created');
+  assert.equal(statusCell().textContent, 'created');
+});
+
+test('friendly groups, expected missing components and truthful update rollups', async () => {
+  const { ids, options } = await page();
+  const make = (component, extra = {}) => ({
+    project: 'homelab-immich', component, name: `homelab-immich-${component}-1`,
+    image: 'example/image:v1', state: 'running', status: 'Up (healthy)',
+    update: { status: 'current', checked_at: '2026-11-29T03:00:00Z', target: 'example/image:release' },
+    ...extra,
+  });
+  options.services = [make('immich-server'), make('immich-machine-learning'), make('database'), make('redis')];
+  await ids.get('refresh').click();
+  const summary = () => ids.get('services').children[0];
+  assert.equal(summary().children[0].children[0].textContent, '▸ Immich');
+  assert.equal(summary().children[1].textContent, '4');
+  assert.equal(summary().children[2].textContent, 'OK');
+  assert.equal(summary().children[3].textContent, '✓ Up to date');
+  options.services[0].status = 'Up (unhealthy)';
+  options.services[1].update.status = 'available';
+  await ids.get('refresh').click();
+  assert.equal(summary().children[2].textContent, '1/4 unhealthy');
+  assert.equal(summary().children[3].textContent, '↑ Update available');
+  options.services.pop();
+  options.services[1].update.status = 'current';
+  await ids.get('refresh').click();
+  assert.equal(summary().children[1].textContent, '3');
+  assert.equal(summary().children[2].textContent, '2/4 need attention');
+  assert.equal(summary().children[3].textContent, '? Not checked');
+  summary().children[0].children[0].click();
+  assert.equal(summary().children[0].children[0].attributes['aria-expanded'], 'true');
+  assert.equal(ids.get('services').children[1].children[0].children[0].children[1].children.length, 4);
+  await ids.get('refresh').click();
+  assert.equal(summary().children[0].children[0].attributes['aria-expanded'], 'true');
+  summary().children[0].children[0].click();
+  assert.equal(ids.get('services').children.length, 1);
+});
+
+test('all requested groups, unknown non-Compose containers and stopped Valheim', async () => {
+  const { ids, options } = await page();
+  options.services = [
+    { project: 'homelab', component: 'proxy', name: 'proxy', state: 'running', status: 'Up' },
+    { project: 'homelab', component: 'pihole', name: 'pihole', state: 'running', status: 'Up (health: starting)' },
+    { project: 'homelab', component: 'website', name: 'website', state: 'restarting', status: 'Restarting' },
+    { project: 'valheim', component: 'valheim', name: 'valheim-server', state: 'exited', status: 'Exited' },
+    { project: 'homelab-local-ai', component: 'assistant', name: 'homelab-local-ai-assistant-1', state: 'running', status: 'Up' },
+    { name: 'unmanaged', state: 'running', status: 'Up' },
+    { project: 'unrecognised', component: 'database', name: 'custom-db', state: 'running', status: 'Up' },
+  ];
+  await ids.get('refresh').click();
+  const rows = ids.get('services').children;
+  assert.deepEqual(rows.map(row => row.children[0].children[0].textContent), [
+    '▸ Network', '▸ Pi-hole', '▸ mathijs.se', '▸ Valheim Dedicated Server', '▸ Local AI', '▸ Other',
+  ]);
+  assert.deepEqual(rows.map(row => row.children[2].textContent), [
+    'OK', '1/1 starting', '1/1 restarting', 'Stopped', 'OK', 'OK',
+  ]);
+  assert.equal(rows[5].children[1].textContent, '2');
+});
+
+test('update diagnostics distinguish pending, failed, stale, unsupported and partial checks', async () => {
+  const { ids, options } = await page();
+  const service = (status, reason = '') => ({
+    project: 'homelab', component: 'pihole', name: 'pihole', image: 'pihole/pihole:latest',
+    state: 'running', status: 'Up', update: { status, reason, checked_at: null },
+  });
+  for (const [status, label] of [
+    ['not_checked', '? Not checked'], ['unknown', '? Check failed'],
+    ['stale', '? Stale'], ['unsupported', 'N/A'],
+  ]) {
+    options.services = [service(status, '<script>reason is text</script>')];
+    await ids.get('refresh').click();
+    assert.equal(ids.get('services').children[0].children[3].textContent, label);
+  }
+  ids.get('services').children[0].children[0].children[0].click();
+  const detail = ids.get('services').children[1].children[0].children[0].children[1].children[0];
+  assert.equal(detail.children[2].children[0].textContent, '<script>reason is text</script>');
+  assert.ok(!JSON.stringify(detail).includes('1970'));
+  options.services = [
+    { ...service('current'), project: '', component: '', name: 'one' },
+    { ...service('unsupported'), project: '', component: '', name: 'two' },
+  ];
+  await ids.get('refresh').click();
+  assert.equal(ids.get('services').children[0].children[3].textContent, '? Partial');
 });
 
 test('host specifications render as text and missing facts do not hide live readings', async () => {
