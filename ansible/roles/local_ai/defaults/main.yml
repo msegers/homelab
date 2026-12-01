@@ -1,0 +1,24 @@
+---
+# Only invoked by the standalone local-ai.yml playbook.
+local_ai_enabled: true
+local_ai_project_dir: /opt/homelab-local-ai
+local_ai_image: ghcr.io/ggml-org/llama.cpp:server@sha256:11db9939fa0e13f9710791550f6f1b9601ebb9a4c70d63b6aae828d69bb82e6f
+local_ai_model: qwen3-4b
+local_ai_models:
+  qwen3-4b:
+    # Keep the original on-disk name so existing deployments can switch back.
+    filename: assistant.gguf
+    url: https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf
+    sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5
+  qwen3-1.7b:
+    filename: Qwen3-1.7B-Q4_K_M.gguf
+    url: https://huggingface.co/ggml-org/Qwen3-1.7B-GGUF/resolve/daeb8e2d528a760970442092f6bf1e55c3b659eb/Qwen3-1.7B-Q4_K_M.gguf
+    sha256: d2387ca2dbfee2ffabce7120d3770dadca0b293052bc2f0e138fdc940d9bc7b5
+local_ai_model_filename: "{{ local_ai_models[local_ai_model].filename }}"
+local_ai_model_url: "{{ local_ai_models[local_ai_model].url }}"
+local_ai_model_sha256: "{{ local_ai_models[local_ai_model].sha256 }}"
+local_ai_port: 18080
+local_ai_threads: 4
+local_ai_context: 4096
+local_ai_idle_seconds: 3600
+local_ai_memory_limit: 16g

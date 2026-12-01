@@ -1,0 +1,19 @@
+[Unit]
+Description=Read-only Homelab image update checks
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/libexec/homelab-valheim/homelab-updates
+StateDirectory=homelab-updates
+StateDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=1h
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/homelab-updates
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

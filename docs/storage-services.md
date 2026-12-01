@@ -42,7 +42,7 @@ or extra privilege was added:
 
 | Image | Startup/runtime identity | Directory handling |
 | --- | --- | --- |
-| Immich server / ML v3.3.6 | UID/GID 0:0 | Root-owned media/model-cache 0700 is writable as configured. |
+| Immich server / ML v3.4.2 | UID/GID 0:0 | Root-owned media/model-cache 0700 is writable as configured. |
 | Pinned PostgreSQL 14 | Starts as root, then `gosu postgres` (999:999) | Entrypoint sets PGDATA mode 0700 and ownership; initializes only without PG_VERSION. |
 | Pinned Valkey 9 | Starts as root, then `setpriv` (999:999) | Entrypoint takes ownership of `/data`, then drops privileges and sets a private umask. |
 
@@ -51,7 +51,7 @@ group and mode are untouched; their group may remain root because upstream
 changes the owner, not necessarily the group. The upstream entrypoints themselves
 can walk/chown their own data; Ansible adds no recursive chown. These findings
 do not apply to arbitrary image upgrades or custom rootless/user overrides.
-Server/ML source: [v3.3.6](https://github.com/immich-app/immich/tree/587f549f46f1cd1822a06e16dcccecef04ea4565).
+Server/ML source: [v3.4.2](https://github.com/immich-app/immich/tree/b6b4b80df113656bfa4872cab31c7319e89438a9).
 PostgreSQL wrapper: [pinned base-images source](https://github.com/immich-app/base-images/blob/c5095615488fa07469b5df48a3c3e5cebeed7296/postgres/immich-docker-entrypoint.sh).
 
 Consumers verify the exact writable ext4 UUID before creating directories.
@@ -252,11 +252,11 @@ clients must not be able to follow share symlinks into private directories.
 
 ## Immich version and resource budget
 
-Configuration is based on the official **v3.3.6 release** Compose artifact, not
+Configuration is based on the official **v3.4.2 release** Compose artifact, not
 the development branch or an old community example:
 
 - [Official Compose installation](https://docs.immich.app/install/docker-compose/)
-- [Release Compose artifact](https://github.com/immich-app/immich/releases/download/v3.3.6/docker-compose.yml)
+- [Release Compose artifact](https://github.com/immich-app/immich/releases/download/v3.4.2/docker-compose.yml)
 - [Requirements](https://docs.immich.app/install/requirements/)
 
 The four upstream services and release-matched database/vector and Valkey image

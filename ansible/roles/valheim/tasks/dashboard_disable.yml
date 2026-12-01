@@ -2,7 +2,7 @@
 - name: Find installed dashboard units
   ansible.builtin.stat:
     path: "/etc/systemd/system/{{ item }}"
-  loop: [valheim-dashboard.service, valheim-dashboard-broker.service]
+  loop: [valheim-dashboard.service, valheim-dashboard-broker.service, homelab-updates.timer, homelab-updates.service]
   register: valheim_dashboard_existing_units
 
 - name: Stop and disable installed dashboard units

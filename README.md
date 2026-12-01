@@ -24,6 +24,7 @@ ansible-playbook site.yml --ask-vault-pass
 
 [Service URLs, HTTPS setup, and maintenance](docs/compose.md).
 
+[Private local AI assistant (optional)](docs/local-ai.md).
 [Optional Valheim server and control scripts](docs/valheim.md).
 [Private Valheim dashboard](docs/valheim.md#private-dashboard) ·
 [Homelab statistics, Home Tools and LAN DNS](docs/home-tools.md) ·

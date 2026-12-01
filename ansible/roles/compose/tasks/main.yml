@@ -5,7 +5,7 @@
       - compose_bind_ip is defined
       - compose_bind_ip in ansible_all_ipv4_addresses
     fail_msg: Set compose_bind_ip to a LAN IPv4 address assigned to the target; ansible_host is only for SSH.
-  tags: [pihole-dns, caddy-ip]
+  tags: [pihole-dns, caddy-ip, caddy-config, pihole-update]
 
 - name: Require Pi-hole password
   ansible.builtin.assert:
@@ -15,12 +15,12 @@
       - compose_pihole_password | length > 0
     fail_msg: Set compose_pihole_password in host_vars (Ansible Vault recommended).
   no_log: true
-  tags: [pihole-dns, caddy-ip]
+  tags: [pihole-dns, caddy-ip, caddy-config, pihole-update]
 
 - name: Preflight the reserved Caddy network before rendering or reconciling containers
   ansible.builtin.import_tasks: caddy_network.yml
   when: compose_caddy_static_ip_enabled | bool
-  tags: [caddy-ip, pihole-dns]
+  tags: [caddy-ip, pihole-dns, caddy-config, pihole-update]
 
 - name: Require explicit Pi-hole admin client networks
   ansible.builtin.assert:
@@ -36,6 +36,17 @@
     fail_msg: Set compose_cloudflare_api_token using a scoped Cloudflare API token in Ansible Vault.
   when: compose_private_tls_enabled | bool
   no_log: true
+  tags: [caddy-config]
+
+- name: Validate the opt-in public static subdomain fallback
+  ansible.builtin.assert:
+    that:
+      - compose_private_tls_enabled | bool
+      - compose_not_found_domain is match('^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$')
+      - compose_not_found_domain | length <= 253
+    fail_msg: The static wildcard fallback requires a valid explicit domain and Cloudflare DNS-01 TLS.
+  when: compose_not_found_domain | length > 0
+  tags: [caddy-config]
 
 - name: Validate optional private Home Tools route
   ansible.builtin.assert:
@@ -59,13 +70,24 @@
       - compose_immich_allowed_networks | length > 0
   when: compose_immich_enabled | bool
 
+- name: Require trusted HTTPS and explicit Home Tools client networks for local AI
+  ansible.builtin.assert:
+    that:
+      - compose_private_tls_enabled | bool
+      - compose_home_tools_allowed_networks is sequence and compose_home_tools_allowed_networks is not string
+      - compose_home_tools_allowed_networks | length > 0
+      - "'ai.mathijs.se' not in [compose_website_domain, compose_website_www_domain, compose_pihole_domain, compose_home_tools_domain, compose_immich_domain]"
+  when: compose_local_ai_enabled | bool
+  tags: [caddy-config]
+
 - name: Validate private proxy client network arguments
   ansible.builtin.assert:
     that:
       - item is string
       - item is match('^(10\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/(8|9|[12][0-9]|3[0-2])|192\.168\.[0-9]{1,3}\.[0-9]{1,3}/(1[6-9]|2[0-9]|3[0-2])|172\.(1[6-9]|2[0-9]|3[01])\.[0-9]{1,3}\.[0-9]{1,3}/(1[2-9]|2[0-9]|3[0-2])|127\.[0-9]{1,3}\.[0-9]{1,3}\.[0-9]{1,3}/(8|9|[12][0-9]|3[0-2]))$')
     fail_msg: Use explicit RFC1918 or loopback IPv4 CIDRs, never public or wildcard ranges.
-  loop: "{{ compose_pihole_allowed_networks + (compose_home_tools_allowed_networks if compose_home_tools_enabled | bool else []) + (compose_immich_allowed_networks if compose_immich_enabled | bool else []) }}"
+  loop: "{{ compose_pihole_allowed_networks + (compose_home_tools_allowed_networks if compose_home_tools_enabled | bool or compose_local_ai_enabled | bool else []) + (compose_immich_allowed_networks if compose_immich_enabled | bool else []) }}"
+  tags: [caddy-config]
 
 - name: Validate local DNS record ownership setting
   ansible.builtin.assert:
@@ -108,6 +130,28 @@
     group: root
     mode: "0644"
   notify: Restart proxy
+  tags: [caddy-config]
+
+- name: Install standalone static error pages
+  when: compose_not_found_domain | length > 0
+  tags: [caddy-config]
+  block:
+    - name: Create the static error directory
+      ansible.builtin.file:
+        path: "{{ compose_project_dir }}/errors"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Copy the error HTML and stylesheet
+      ansible.builtin.copy:
+        src: "errors/{{ item }}"
+        dest: "{{ compose_project_dir }}/errors/{{ item }}"
+        owner: root
+        group: root
+        mode: "0644"
+      loop: [404.html, 404.css]
 
 - name: Render Cloudflare-enabled Caddy build
   ansible.builtin.template:
@@ -135,7 +179,22 @@
     group: root
     mode: "0600"
   no_log: true
-  tags: [pihole-dns, caddy-ip]
+  tags: [pihole-dns, caddy-ip, caddy-config, pihole-update]
+
+- name: Apply only the proxy configuration when explicitly requested
+  community.docker.docker_compose_v2:
+    project_src: '{{ compose_project_dir }}'
+    project_name: homelab
+    services: [proxy]
+    dependencies: false
+    state: present
+    pull: never
+    build: never
+    wait: true
+    wait_timeout: 180
+  when: not ansible_check_mode
+  no_log: true
+  tags: [never, caddy-config]
 
 - name: Apply only the Caddy network change when explicitly requested
   community.docker.docker_compose_v2:
@@ -165,6 +224,21 @@
   when: not ansible_check_mode
   no_log: true
   tags: [never, pihole-dns]
+
+- name: Update only Pi-hole when explicitly requested
+  community.docker.docker_compose_v2:
+    project_src: "{{ compose_project_dir }}"
+    project_name: homelab
+    services: [pihole]
+    dependencies: false
+    state: present
+    pull: always
+    build: never
+    wait: true
+    wait_timeout: 180
+  when: not ansible_check_mode
+  no_log: true
+  tags: [never, pihole-update]
 
 # A fresh host has no Docker CLI in check mode. Deployment is verified on apply.
 - name: Start homelab stack

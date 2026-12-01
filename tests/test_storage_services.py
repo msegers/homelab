@@ -314,7 +314,13 @@ class StorageServiceTests(unittest.TestCase):
         compose = yaml.safe_load(rendered["compose.yaml"])
         services = compose["services"]
         self.assertEqual(set(services), {"immich-server", "immich-machine-learning", "database", "redis"})
-        self.assertIn("IMMICH_VERSION=v3.3.6", rendered["env"])
+        self.assertIn("IMMICH_VERSION=v3.4.2", rendered["env"])
+        self.assertEqual(services["immich-machine-learning"]["environment"],
+                         {"MACHINE_LEARNING_MODEL_REVISION": "v2"})
+        self.assertEqual(services["redis"]["image"],
+                         "docker.io/valkey/valkey:9@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd")
+        self.assertEqual(services["database"]["image"],
+                         "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23")
         self.assertIn("UPLOAD_LOCATION=/srv/storage/immich", rendered["env"])
         self.assertIn("DB_DATA_LOCATION=/var/lib/homelab-immich/postgres", rendered["env"])
         for service in services.values():

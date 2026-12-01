@@ -25,12 +25,16 @@ compose_pihole_dnsmasq_lines: null
 # When enabled, the public website also uses DNS-01 instead of inbound challenges.
 compose_private_tls_enabled: false
 compose_cloudflare_api_token: ""
+# Optional public static 404 for otherwise-unmatched one-level subdomains.
+# Requires DNS-01 TLS; does not create DNS records or expose private backends.
+compose_not_found_domain: ""
 compose_caddy_builder_image: caddy:2.11.8-builder-alpine
 compose_caddy_runtime_image: caddy:2.11.8-alpine
 compose_caddy_cloudflare_version: v0.2.4
 
 # Optional LAN-only route through the existing proxy; no extra listener.
 compose_home_tools_enabled: false
+compose_local_ai_enabled: false
 compose_home_tools_domain: lab.mathijs.se
 compose_home_tools_port: 8787
 compose_home_tools_allowed_networks: [127.0.0.0/8]

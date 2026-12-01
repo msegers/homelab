@@ -56,7 +56,7 @@
         owner: root
         group: root
         mode: "0644"
-      loop: [valheim-dashboard-broker.service, valheim-dashboard.service]
+      loop: [valheim-dashboard-broker.service, valheim-dashboard.service, homelab-updates.service, homelab-updates.timer]
       register: valheim_dashboard_units
 
     - name: Enable private controller broker
@@ -65,6 +65,14 @@
         daemon_reload: true
         enabled: true
         state: "{{ 'restarted' if valheim_dashboard_units.changed or valheim_rust_install.changed else 'started' }}"
+      when: not ansible_check_mode
+
+    - name: Enable nightly read-only image checks
+      ansible.builtin.systemd_service:
+        name: homelab-updates.timer
+        daemon_reload: true
+        enabled: true
+        state: "{{ 'restarted' if valheim_dashboard_units.changed else 'started' }}"
       when: not ansible_check_mode
 
     - name: Enable private dashboard

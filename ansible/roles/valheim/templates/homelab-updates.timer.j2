@@ -1,0 +1,12 @@
+[Unit]
+Description=Nightly Homelab image update checks
+
+[Timer]
+OnActiveSec=2min
+OnCalendar=*-*-* 03:00:00
+RandomizedDelaySec=1min
+Persistent=true
+Unit=homelab-updates.service
+
+[Install]
+WantedBy=timers.target

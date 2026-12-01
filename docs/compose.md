@@ -72,6 +72,53 @@ certificates in the persistent `caddy_data` volume; include it in secure backups
 
 ## Updates
 
+### Styled 404 for unknown subdomains
+
+The homelab opts into `compose_not_found_domain: mathijs.se`; reusable defaults
+leave this empty (disabled). This adds a DNS-01 wildcard certificate and a
+**static-only** fallback for otherwise unmatched one-level `*.mathijs.se`
+hostnames. The standalone HTML/CSS uses the portal's dark green/gold styling,
+without linking private services or proxying to them. Unknown paths return a real
+HTTP 404; `/404.css` is the only 200 asset route. Security headers disallow scripts,
+framing and forms. Apex/www website routes and exact private-host routes keep their
+existing behavior and TCP-peer restrictions, taking precedence over the wildcard.
+
+No DNS records, Cloudflare SSL-mode settings, listeners, router forwarding or LAN
+allowlists are changed. The wildcard requires the existing scoped Cloudflare
+DNS-01 token and certificate issuance to succeed. Names with no DNS record still
+fail at DNS; deeper names such as `a.b.mathijs.se` are outside wildcard coverage.
+Do not add public routes for the portal, Pi-hole or Immich.
+
+From `ansible/`, preview only the Caddy configuration, then apply it and refresh the
+dashboard binaries/timer in an owner-approved window:
+
+```bash
+ansible-playbook site.yml --tags caddy-config --check --ask-vault-pass --ask-become-pass
+# Authorized apply: brief Caddy/HTTPS and dashboard interruption, no game restart.
+ansible-playbook site.yml --tags caddy-config,valheim --ask-vault-pass --ask-become-pass
+```
+
+The `caddy-config` path copies the static assets, renders configuration/Compose,
+reconciles only `proxy` with dependencies/pulls/builds disabled, and runs its
+configuration-change handler. It assumes the existing stack and custom Caddy
+image are already installed. It is not the initial Caddy-network migration;
+complete that separately if the reserved bridge is not yet deployed.
+
+After deployment, check unknown-host TLS/404 and private-host access from the LAN:
+
+```bash
+curl -I --resolve homelab.mathijs.se:443:192.168.68.111 https://homelab.mathijs.se/
+curl -I --resolve lab.mathijs.se:443:192.168.68.111 https://lab.mathijs.se/homelab
+```
+
+Also verify that public/proxied requests to exact private hosts still receive 403,
+and that mathijs.se remains available. External Cloudflare TLS/edge behavior and
+real ACME issuance are host acceptance checks, not established by local fixtures.
+Local tests use a real Caddy process with an isolated test certificate and loopback
+upstream to verify wildcard HTTPS, 404 body/status, CSS, website precedence and
+spoofed-header rejection for all private hosts. No live deployment is performed
+by editing these files.
+
 ### Stable Caddy source address for Home Tools
 
 The homelab inventory opts into `compose_caddy_static_ip_enabled`; reusable defaults
@@ -172,8 +219,22 @@ Rollback restores the old dynamic-source behavior, including its reboot caveat.
 
 ### Image and configuration updates
 
+For a Pi-hole-only image update, after verifying backups, let Ansible pull the
+configured image and reconcile only Pi-hole:
+
+```bash
+ansible-playbook site.yml --tags pihole-update --ask-vault-pass --ask-become-pass
+```
+
+Run this from `ansible/`. No manual Docker pull is needed. Dependencies and builds
+are disabled; Caddy/website/other services are untouched. The existing `pihole-dns`
+tag deliberately remains DNS-only (`pull: never`). See the
+[prepared application update plan](updates-2026-11-29.md) for Immich, backups and
+the combined Ansible-only command.
+
 Change host variables or role templates and rerun Ansible. For image updates,
-back up first, then run on the server:
+the following is a **broader full-stack** maintenance operation, not necessary
+for Pi-hole-only updates. Back up first, then run on the server:
 
 ```bash
 cd /opt/homelab

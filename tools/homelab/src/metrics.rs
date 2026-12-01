@@ -1,4 +1,4 @@
-//! On-demand, read-only host and Compose metrics. Never exposes inspect/env/logs.
+//! On-demand, read-only host and container metrics. Never exposes inspect/env/logs.
 use anyhow::{Context, Result, ensure};
 use serde::Serialize;
 use serde_json::Value;
@@ -23,6 +23,11 @@ pub struct Host {
 #[derive(Debug, Serialize)]
 pub struct Service {
     pub name: String,
+    pub project: String,
+    pub component: String,
+    pub image: String,
+    pub id: String,
+    pub update: Option<crate::updates::Check>,
     pub state: String,
     pub status: String,
     pub cpu: Option<String>,
@@ -115,7 +120,7 @@ fn collect_host() -> Result<Host> {
     Ok(host)
 }
 
-fn docker(args: &[&str]) -> Result<String> {
+pub(crate) fn docker(args: &[&str]) -> Result<String> {
     let mut output = tempfile::tempfile()?;
     let mut child = Command::new("/usr/bin/docker")
         .args(["--context", "default"])
@@ -128,7 +133,12 @@ fn docker(args: &[&str]) -> Result<String> {
         .stdout(output.try_clone()?)
         .stderr(Stdio::null())
         .spawn()?;
-    let Some(status) = child.wait_timeout(Duration::from_secs(8))? else {
+    let timeout = if args.first() == Some(&"manifest") {
+        30
+    } else {
+        8
+    };
+    let Some(status) = child.wait_timeout(Duration::from_secs(timeout))? else {
         let _ = child.kill();
         let _ = child.wait();
         anyhow::bail!("Metrics command timed out");
@@ -153,10 +163,34 @@ fn field(value: &Value, name: &str) -> Result<String> {
 fn services(text: &str) -> Result<Vec<Service>> {
     let mut result = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
-        ensure!(result.len() < 64, "Too many Compose containers");
+        ensure!(result.len() < 64, "Too many containers");
         let value: Value = serde_json::from_str(line)?;
+        let label = |key: &str| {
+            value["Labels"]
+                .as_str()
+                .unwrap_or("")
+                .split(',')
+                .find_map(|entry| entry.strip_prefix(key))
+                .unwrap_or("")
+                .to_owned()
+        };
         result.push(Service {
             name: field(&value, "Names")?,
+            project: label("com.docker.compose.project="),
+            component: label("com.docker.compose.service="),
+            image: value["Image"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(256)
+                .collect(),
+            id: value["ID"]
+                .as_str()
+                .unwrap_or("")
+                .chars()
+                .take(64)
+                .collect(),
+            update: None,
             state: field(&value, "State")?,
             status: field(&value, "Status")?,
             cpu: None,
@@ -234,19 +268,13 @@ fn collect_with(
 
 fn collect_docker(mut docker: impl FnMut(&[&str]) -> Result<String>) -> Snapshot {
     let mut warnings = Vec::new();
-    let mut services = docker(&[
-        "ps",
-        "--all",
-        "--filter",
-        "label=com.docker.compose.project",
-        "--format",
-        "{{json .}}",
-    ])
-    .and_then(|text| services(&text))
-    .unwrap_or_else(|_| {
-        warnings.push("Docker service list unavailable.");
-        Vec::new()
-    });
+    let mut services = docker(&["ps", "--all", "--no-trunc", "--format", "{{json .}}"])
+        .and_then(|text| services(&text))
+        .unwrap_or_else(|_| {
+            warnings.push("Docker service list unavailable.");
+            Vec::new()
+        });
+    crate::updates::attach(&mut services);
     let names: Vec<_> = services
         .iter()
         .filter(|s| s.state == "running")
@@ -377,7 +405,7 @@ mod tests {
     }
 
     #[test]
-    fn collection_limits_stats_to_discovered_running_compose_containers() {
+    fn collection_limits_stats_to_discovered_running_containers() {
         let mut calls = Vec::new();
         let snapshot = collect_with(
             || Err(anyhow::anyhow!("private host error")),
@@ -397,14 +425,7 @@ mod tests {
         );
         assert_eq!(
             calls[0],
-            [
-                "ps",
-                "--all",
-                "--filter",
-                "label=com.docker.compose.project",
-                "--format",
-                "{{json .}}"
-            ]
+            ["ps", "--all", "--no-trunc", "--format", "{{json .}}"]
         );
         assert_eq!(
             calls[1],
@@ -488,5 +509,19 @@ mod tests {
             services(&"{\"Names\":\"x\",\"State\":\"running\",\"Status\":\"up\"}\n".repeat(65))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn only_allowlisted_compose_labels_are_returned_with_image_identity() {
+        let rows = services(r#"{"Names":"immich","State":"running","Status":"Up","ID":"abc123","Image":"ghcr.io/immich-app/immich-server:v3","Labels":"secret=password,com.docker.compose.project=homelab-immich,com.docker.compose.service=immich-server"}"#).unwrap();
+        assert_eq!(rows[0].project, "homelab-immich");
+        assert_eq!(rows[0].component, "immich-server");
+        assert_eq!(rows[0].id, "abc123");
+        assert_eq!(rows[0].image, "ghcr.io/immich-app/immich-server:v3");
+        let json = serde_json::to_string(&rows).unwrap();
+        assert!(!json.contains("secret") && !json.contains("password"));
+        let rows =
+            services(r#"{"Names":"standalone","State":"exited","Status":"Exited"}"#).unwrap();
+        assert!(rows[0].project.is_empty());
     }
 }
